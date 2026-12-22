@@ -2,21 +2,40 @@
 ///
 /// A lightweight tag for introspection: `color.space` tells you which space a
 /// value was authored in, so you know which accessor reads it back exactly (a
-/// `.oklch`-stored color returns its `oklch` with no conversion round-trip). To
-/// work with the values themselves, use the typed representations (``SRGB``,
-/// ``OKLCH``, …) and ``Color``'s accessors; this enum is only the identity.
+/// `.oklch`-stored color returns its `oklch` with no conversion round-trip).
 ///
-/// ``custom`` covers any user-defined ``ColorRepresentation``: such a color is
-/// stored and read back exactly in memory, but it serializes (``Codable``) as
-/// CIE XYZ, since an unknown type can't be reconstructed without a registry.
-public enum ColorSpace: Sendable, Hashable, Codable {
-    case sRGB
-    case linearSRGB
-    case displayP3
-    case hsl
-    case hsv
-    case oklab
-    case oklch
-    case xyz
-    case custom
+/// The set of colour spaces is open, because anyone can conform
+/// ``ColorRepresentation``. So this is an extensible wrapper around a stable
+/// identifier rather than a closed enum: a space you define contributes its own
+/// value, derived from its ``ColorRepresentation/spaceIdentifier``, and there is
+/// no "custom" catch-all that erases which space it actually is.
+///
+/// ```swift
+/// extension ColorSpace {
+///     static let lms = ColorSpace("lms")   // matches LMS.spaceIdentifier
+/// }
+/// ```
+public struct ColorSpace: Hashable, Sendable, Codable, RawRepresentable {
+    public let rawValue: String
+
+    public init(rawValue: String) {
+        self.rawValue = rawValue
+    }
+
+    public init(_ rawValue: String) {
+        self.rawValue = rawValue
+    }
+
+    public static let sRGB = ColorSpace("srgb")
+    public static let linearSRGB = ColorSpace("srgb-linear")
+    public static let displayP3 = ColorSpace("display-p3")
+    public static let hsl = ColorSpace("hsl")
+    public static let hsv = ColorSpace("hsv")
+    public static let oklab = ColorSpace("oklab")
+    public static let oklch = ColorSpace("oklch")
+    public static let xyz = ColorSpace("xyz-d65")
+}
+
+extension ColorSpace: CustomStringConvertible {
+    public var description: String { rawValue }
 }

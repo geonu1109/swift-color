@@ -1,8 +1,8 @@
 // HSL and HSB(HSV) are cylindrical re-encodings of gamma-encoded sRGB, so they
 // convert to/from SRGB directly and reach XYZ through it.
 
-private func hueToRGB(hue: Double, chroma: Double, m: Double) -> (Double, Double, Double) {
-    let hp = hue.normalizedHue / 60
+private func hueToRGB(hue: Angle, chroma: Double, m: Double) -> (Double, Double, Double) {
+    let hp = hue.normalized.degrees / 60
     let x = chroma * (1 - abs(hp.truncatingRemainder(dividingBy: 2) - 1))
     let (r, g, b): (Double, Double, Double)
     switch hp {
@@ -16,36 +16,51 @@ private func hueToRGB(hue: Double, chroma: Double, m: Double) -> (Double, Double
     return (r + m, g + m, b + m)
 }
 
-private func hueChroma(red: Double, green: Double, blue: Double) -> (hue: Double, chroma: Double, max: Double, min: Double) {
+private func hueChroma(
+    red: Double,
+    green: Double,
+    blue: Double
+) -> (hue: Angle, chroma: Double, max: Double, min: Double) {
     let maximum = max(red, green, blue)
     let minimum = min(red, green, blue)
     let chroma = maximum - minimum
-    let hue: Double
+    let degrees: Double
     if chroma == 0 {
-        hue = 0
+        degrees = 0
     } else if maximum == red {
-        hue = 60 * (((green - blue) / chroma).truncatingRemainder(dividingBy: 6))
+        degrees = 60 * ((green - blue) / chroma)
     } else if maximum == green {
-        hue = 60 * ((blue - red) / chroma + 2)
+        degrees = 60 * ((blue - red) / chroma + 2)
     } else {
-        hue = 60 * ((red - green) / chroma + 4)
+        degrees = 60 * ((red - green) / chroma + 4)
     }
-    return (hue.normalizedHue, chroma, maximum, minimum)
+    return (Angle(degrees: degrees).normalized, chroma, maximum, minimum)
 }
 
-/// Hue–saturation–lightness, an encoding of sRGB. `hue` in degrees `0..<360`,
-/// `saturation` and `lightness` in `0...1`.
+/// Hue–saturation–lightness, an encoding of sRGB. `saturation` and `lightness`
+/// are nominally `0...1`; `hue` is an ``Angle``, always normalized to `[0°, 360°)`.
 public struct HSL: ColorRepresentation {
-    public var hue: Double
+    @Normalized public var hue: Angle
     public var saturation: Double
     public var lightness: Double
-    public var alpha: Double
+    @Clamped<UnitInterval> public var alpha: Double
 
-    public init(hue: Double, saturation: Double, lightness: Double, alpha: Double = 1) {
+    public init(hue: Angle, saturation: Double, lightness: Double, alpha: Double = 1) {
         self.hue = hue
         self.saturation = saturation
         self.lightness = lightness
         self.alpha = alpha
+    }
+
+    public static let spaceIdentifier = "hsl"
+    public static let coordinateNames = ["hue", "saturation", "lightness"]
+    public static let coordinateBounds: [ClosedRange<Double>?] = [0...360, 0...1, 0...1]
+
+    public var coordinates: [Double] { [hue.degrees, saturation, lightness] }
+
+    public init(coordinates: [Double], alpha: Double) throws {
+        let c = try requireCoordinates(coordinates, for: Self.self)
+        self.init(hue: .degrees(c[0]), saturation: c[1], lightness: c[2], alpha: alpha)
     }
 
     public var srgb: SRGB {
@@ -60,22 +75,33 @@ public struct HSL: ColorRepresentation {
         let rgb = SRGB.fromXYZ(xyz)
         let (hue, chroma, maximum, minimum) = hueChroma(red: rgb.red, green: rgb.green, blue: rgb.blue)
         let lightness = (maximum + minimum) / 2
-        let denom = 1 - abs(2 * lightness - 1)
-        let saturation = denom == 0 ? 0 : chroma / denom
+        let denominator = 1 - abs(2 * lightness - 1)
+        let saturation = denominator == 0 ? 0 : chroma / denominator
         return HSL(hue: hue, saturation: saturation, lightness: lightness, alpha: xyz.alpha)
+    }
+
+    /// Interpolates the hue around the circle rather than through grey.
+    public func interpolated(toward other: HSL, amount: Double, along arc: Arc) -> HSL {
+        HSL(
+            hue: hue.mixed(with: other.hue, amount: amount, along: arc),
+            saturation: lerp(saturation, other.saturation, amount),
+            lightness: lerp(lightness, other.lightness, amount),
+            alpha: lerp(alpha, other.alpha, amount)
+        )
     }
 }
 
-/// Hue–saturation–value, an encoding of sRGB. `hue` in degrees `0..<360`,
-/// `saturation` and `value` in `0...1`. Apple/Adobe call this **HSB** (with
-/// `value` spelled `brightness`); see the ``HSB`` alias.
+/// Hue–saturation–value, an encoding of sRGB. `saturation` and `value` are
+/// nominally `0...1`; `hue` is an ``Angle``, always normalized to `[0°, 360°)`.
+/// Apple/Adobe call this **HSB** (with `value` spelled `brightness`); see the
+/// ``HSB`` alias.
 public struct HSV: ColorRepresentation {
-    public var hue: Double
+    @Normalized public var hue: Angle
     public var saturation: Double
     public var value: Double
-    public var alpha: Double
+    @Clamped<UnitInterval> public var alpha: Double
 
-    public init(hue: Double, saturation: Double, value: Double, alpha: Double = 1) {
+    public init(hue: Angle, saturation: Double, value: Double, alpha: Double = 1) {
         self.hue = hue
         self.saturation = saturation
         self.value = value
@@ -83,7 +109,7 @@ public struct HSV: ColorRepresentation {
     }
 
     /// Apple/Adobe spelling: `brightness` is the same channel as `value`.
-    public init(hue: Double, saturation: Double, brightness: Double, alpha: Double = 1) {
+    public init(hue: Angle, saturation: Double, brightness: Double, alpha: Double = 1) {
         self.init(hue: hue, saturation: saturation, value: brightness, alpha: alpha)
     }
 
@@ -91,6 +117,17 @@ public struct HSV: ColorRepresentation {
     public var brightness: Double {
         get { value }
         set { value = newValue }
+    }
+
+    public static let spaceIdentifier = "hsv"
+    public static let coordinateNames = ["hue", "saturation", "value"]
+    public static let coordinateBounds: [ClosedRange<Double>?] = [0...360, 0...1, 0...1]
+
+    public var coordinates: [Double] { [hue.degrees, saturation, value] }
+
+    public init(coordinates: [Double], alpha: Double) throws {
+        let c = try requireCoordinates(coordinates, for: Self.self)
+        self.init(hue: .degrees(c[0]), saturation: c[1], value: c[2], alpha: alpha)
     }
 
     public var srgb: SRGB {
@@ -106,6 +143,16 @@ public struct HSV: ColorRepresentation {
         let (hue, chroma, maximum, _) = hueChroma(red: rgb.red, green: rgb.green, blue: rgb.blue)
         let saturation = maximum == 0 ? 0 : chroma / maximum
         return HSV(hue: hue, saturation: saturation, value: maximum, alpha: xyz.alpha)
+    }
+
+    /// Interpolates the hue around the circle rather than through grey.
+    public func interpolated(toward other: HSV, amount: Double, along arc: Arc) -> HSV {
+        HSV(
+            hue: hue.mixed(with: other.hue, amount: amount, along: arc),
+            saturation: lerp(saturation, other.saturation, amount),
+            value: lerp(value, other.value, amount),
+            alpha: lerp(alpha, other.alpha, amount)
+        )
     }
 }
 

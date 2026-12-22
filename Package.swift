@@ -4,23 +4,30 @@ import PackageDescription
 let package = Package(
     name: "swift-color",
     platforms: [
-        // Value generics and InlineArray ship in the OS standard library, so on
-        // Apple platforms they require the 2025-era releases.
-        .macOS(.v26),
-        .iOS(.v26),
-        .tvOS(.v26),
-        .watchOS(.v26),
-        .visionOS(.v26),
+        // Nothing here needs the 2025-era standard library any more, so the
+        // floor is only what SwiftUI and the concurrency runtime require.
+        .macOS(.v13),
+        .iOS(.v16),
+        .tvOS(.v16),
+        .watchOS(.v9),
+        .visionOS(.v1),
     ],
     products: [
         // The directory / repo is `swift-color`, but the importable module is `Color`.
         .library(name: "Color", targets: ["Color"]),
+        // Domain-independent pieces `Color` is built on, usable on their own.
+        .library(name: "Geometry", targets: ["Geometry"]),
     ],
     targets: [
-        .target(name: "Color"),
+        .target(name: "Geometry"),
+        .target(name: "Color", dependencies: ["Geometry"]),
         .testTarget(
             name: "ColorTests",
             dependencies: ["Color"]
+        ),
+        .testTarget(
+            name: "GeometryTests",
+            dependencies: ["Geometry"]
         ),
     ],
     swiftLanguageModes: [.v6]

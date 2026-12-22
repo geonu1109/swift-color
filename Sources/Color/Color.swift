@@ -16,6 +16,13 @@
 public struct Color: Sendable, Hashable {
     /// Preserves the authored space so same-space reads are exact (no round-trip
     /// through the connection space).
+    ///
+    /// The built-in spaces get their own cases so a `Color` needs no heap
+    /// allocation, while ``custom`` carries a space you conformed yourself. The
+    /// two are equal citizens: everything the enum used to know about a space —
+    /// its tag, its coordinate names, how it serializes, how it prints — now
+    /// comes from ``ColorRepresentation``, so a custom space is described,
+    /// encoded and gamut-mapped exactly like a built-in one.
     enum Storage: Sendable, Hashable {
         case sRGB(SRGB)
         case linearSRGB(LinearSRGB)
@@ -25,8 +32,6 @@ public struct Color: Sendable, Hashable {
         case oklab(OKLab)
         case oklch(OKLCH)
         case xyz(XYZ)
-        /// A user-defined ``ColorRepresentation``. Stored and read back exactly
-        /// in memory; serializes as XYZ (an unknown type can't be reconstructed).
         case custom(any ColorRepresentation)
 
         var representation: any ColorRepresentation {
@@ -43,32 +48,19 @@ public struct Color: Sendable, Hashable {
             }
         }
 
-        var space: ColorSpace {
-            switch self {
-            case .sRGB: .sRGB
-            case .linearSRGB: .linearSRGB
-            case .displayP3: .displayP3
-            case .hsl: .hsl
-            case .hsv: .hsv
-            case .oklab: .oklab
-            case .oklch: .oklch
-            case .xyz: .xyz
-            case .custom: .custom
-            }
-        }
-
         func withAlpha(_ alpha: Double) -> Storage {
-            let a = alpha.clamped(to: 0...1)
+            // Each representation's `alpha` is `@Clamped`, so assignment is what
+            // enforces the `0...1` range — here and everywhere else alike.
             switch self {
-            case .sRGB(var v): v.alpha = a; return .sRGB(v)
-            case .linearSRGB(var v): v.alpha = a; return .linearSRGB(v)
-            case .displayP3(var v): v.alpha = a; return .displayP3(v)
-            case .hsl(var v): v.alpha = a; return .hsl(v)
-            case .hsv(var v): v.alpha = a; return .hsv(v)
-            case .oklab(var v): v.alpha = a; return .oklab(v)
-            case .oklch(var v): v.alpha = a; return .oklch(v)
-            case .xyz(var v): v.alpha = a; return .xyz(v)
-            case .custom(var v): v.alpha = a; return .custom(v)
+            case .sRGB(var v): v.alpha = alpha; return .sRGB(v)
+            case .linearSRGB(var v): v.alpha = alpha; return .linearSRGB(v)
+            case .displayP3(var v): v.alpha = alpha; return .displayP3(v)
+            case .hsl(var v): v.alpha = alpha; return .hsl(v)
+            case .hsv(var v): v.alpha = alpha; return .hsv(v)
+            case .oklab(var v): v.alpha = alpha; return .oklab(v)
+            case .oklch(var v): v.alpha = alpha; return .oklch(v)
+            case .xyz(var v): v.alpha = alpha; return .xyz(v)
+            case .custom(var v): v.alpha = alpha; return .custom(v)
             }
         }
 
@@ -112,24 +104,72 @@ public struct Color: Sendable, Hashable {
     }
 
     /// The color in the CIE XYZ (D65) connection space.
-    public var xyz: XYZ { storage.representation.toXYZ() }
+    public var xyz: XYZ { converted(to: XYZ.self) }
 
     /// The color space this value is stored in. The matching accessor reads it
     /// back exactly — a `.oklch`-stored color returns its `oklch` with no
     /// round-trip through the connection space.
-    public var space: ColorSpace { storage.space }
+    public var space: ColorSpace { storage.representation.space }
 
-    /// Opacity, `0...1`.
+    /// Opacity, `0...1`. Values outside that range are clamped, in every space.
     public var alpha: Double {
-        get { storage.representation.alpha }
+        get {
+            switch storage {
+            case .sRGB(let v): v.alpha
+            case .linearSRGB(let v): v.alpha
+            case .displayP3(let v): v.alpha
+            case .hsl(let v): v.alpha
+            case .hsv(let v): v.alpha
+            case .oklab(let v): v.alpha
+            case .oklch(let v): v.alpha
+            case .xyz(let v): v.alpha
+            case .custom(let v): v.alpha
+            }
+        }
         set { storage = storage.withAlpha(newValue) }
     }
 
     /// Convert to any color space. The conversion is exact (no round-trip) when
     /// the requested space is the one the color is stored in.
     public func converted<Target: ColorRepresentation>(to type: Target.Type = Target.self) -> Target {
-        if let exact = storage.representation as? Target { return exact }
-        return Target.fromXYZ(xyz)
+        // Switching on the case rather than going through `storage.representation`
+        // keeps the stored value out of an existential box on this hot path.
+        switch storage {
+        case .sRGB(let v): (v as? Target) ?? Target.fromXYZ(v.toXYZ())
+        case .linearSRGB(let v): (v as? Target) ?? Target.fromXYZ(v.toXYZ())
+        case .displayP3(let v): (v as? Target) ?? Target.fromXYZ(v.toXYZ())
+        case .hsl(let v): (v as? Target) ?? Target.fromXYZ(v.toXYZ())
+        case .hsv(let v): (v as? Target) ?? Target.fromXYZ(v.toXYZ())
+        case .oklab(let v): (v as? Target) ?? Target.fromXYZ(v.toXYZ())
+        case .oklch(let v): (v as? Target) ?? Target.fromXYZ(v.toXYZ())
+        case .xyz(let v): (v as? Target) ?? Target.fromXYZ(v.toXYZ())
+        case .custom(let v): (v as? Target) ?? Target.fromXYZ(v.toXYZ())
+        }
+    }
+
+    /// The stored representation, if this color was authored in `Target` —
+    /// otherwise `nil`.
+    ///
+    /// Use this when you need to know whether a value came in as `Target`, which
+    /// ``converted(to:)`` cannot tell you because it always converts. It works
+    /// for spaces you conformed yourself, not just the built-in ones.
+    ///
+    /// ```swift
+    /// Color(OKLCH.blue).representation(as: OKLCH.self)   // the stored OKLCH
+    /// Color(SRGB.red).representation(as: OKLCH.self)     // nil
+    /// ```
+    public func representation<Target: ColorRepresentation>(as type: Target.Type = Target.self) -> Target? {
+        switch storage {
+        case .sRGB(let v): v as? Target
+        case .linearSRGB(let v): v as? Target
+        case .displayP3(let v): v as? Target
+        case .hsl(let v): v as? Target
+        case .hsv(let v): v as? Target
+        case .oklab(let v): v as? Target
+        case .oklch(let v): v as? Target
+        case .xyz(let v): v as? Target
+        case .custom(let v): v as? Target
+        }
     }
 }
 

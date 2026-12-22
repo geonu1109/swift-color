@@ -11,12 +11,12 @@ import Musl
 /// inverse keeps a space's forward and backward conversions together — and owned
 /// by the space they describe — instead of as loose, far-apart constants.
 ///
-/// `matrix` and `inverse` are plain ``Matrix`` values; apply them with `*`:
-/// `LinearSRGB.xyz.matrix * Vector(r, g, b)`. Each space documents which
+/// `matrix` and `inverse` are plain ``Matrix3x3`` values; apply them with `*`:
+/// `LinearSRGB.xyz.matrix * Vector3(r, g, b)`. Each space documents which
 /// direction `matrix` runs.
 struct LinearMap {
-    let matrix: Matrix<3, 3>
-    let inverse: Matrix<3, 3>
+    let matrix: Matrix3x3
+    let inverse: Matrix3x3
 }
 
 /// A display transfer function ("gamma"): the encode/decode pair mapping between
@@ -65,13 +65,9 @@ extension Double {
         guard !isNaN else { return range.lowerBound }
         return Swift.min(Swift.max(self, range.lowerBound), range.upperBound)
     }
+}
 
-    /// This value, read as degrees, wrapped into the hue range `[0, 360)`.
-    /// Used wherever a hue is produced or adjusted, so the wrap lives in one place.
-    var normalizedHue: Double {
-        var hue = truncatingRemainder(dividingBy: 360)
-        if hue < 0 { hue += 360 }
-        if hue >= 360 { hue -= 360 } // sub-ULP noise near 0 can round up to exactly 360
-        return hue
-    }
+/// Linear interpolation, used by every space's `interpolated(toward:amount:along:)`.
+func lerp(_ from: Double, _ to: Double, _ amount: Double) -> Double {
+    from + (to - from) * amount
 }

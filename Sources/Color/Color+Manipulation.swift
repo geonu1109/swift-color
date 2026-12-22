@@ -1,43 +1,33 @@
-import Foundation
-
-/// The color space an interpolation runs in.
-public enum InterpolationSpace: Sendable {
-    case oklch   // perceptual, shortest-arc hue (default)
-    case oklab   // perceptual, no hue drift near grey
-    case srgb    // naive, matches CSS/UIColor blending
-    case displayP3
-    case hsl
-    case xyz
-}
-
 public extension Color {
     /// Blend toward another color.
+    ///
+    /// The interpolation space is a *type*, not a fixed list of cases, so any
+    /// space works — including ones you conformed yourself.
+    ///
     /// - Parameters:
     ///   - other: The color to blend toward.
     ///   - amount: `0` returns `self`, `1` returns `other`.
-    ///   - space: The space to interpolate in (default ``InterpolationSpace/oklch``).
-    func mixed(with other: Color, amount: Double, in space: InterpolationSpace = .oklch) -> Color {
+    ///   - space: The space to interpolate in. Defaults to ``OKLCH``, which is
+    ///     perceptually even.
+    ///   - arc: For a space with a hue, which way round the circle to travel.
+    ///     Defaults to ``Arc/shorter``, the CSS Color 4 default; pass
+    ///     ``Arc/longer`` for a gradient that deliberately takes the long way.
+    ///
+    /// ```swift
+    /// red.mixed(with: blue, amount: 0.5)                        // via OKLCH
+    /// red.mixed(with: blue, amount: 0.5, in: SRGB.self)         // naive, matches CSS/UIColor
+    /// red.mixed(with: blue, amount: 0.5, along: .longer)        // the long way round
+    /// ```
+    func mixed<Space: ColorRepresentation>(
+        with other: Color,
+        amount: Double,
+        in space: Space.Type = OKLCH.self,
+        along arc: Arc = .shorter
+    ) -> Color {
         let t = amount.clamped(to: 0...1)
-        switch space {
-        case .oklab:
-            let a = oklab, b = other.oklab
-            return Color(OKLab(lightness: lerp(a.lightness, b.lightness, t), a: lerp(a.a, b.a, t), b: lerp(a.b, b.b, t), alpha: lerp(a.alpha, b.alpha, t)))
-        case .oklch:
-            let a = oklch, b = other.oklch
-            return Color(OKLCH(lightness: lerp(a.lightness, b.lightness, t), chroma: lerp(a.chroma, b.chroma, t), hue: lerpHue(a.hue, b.hue, t), alpha: lerp(a.alpha, b.alpha, t)))
-        case .srgb:
-            let a = srgb, b = other.srgb
-            return Color(SRGB(red: lerp(a.red, b.red, t), green: lerp(a.green, b.green, t), blue: lerp(a.blue, b.blue, t), alpha: lerp(a.alpha, b.alpha, t)))
-        case .displayP3:
-            let a = displayP3, b = other.displayP3
-            return Color(DisplayP3(red: lerp(a.red, b.red, t), green: lerp(a.green, b.green, t), blue: lerp(a.blue, b.blue, t), alpha: lerp(a.alpha, b.alpha, t)))
-        case .hsl:
-            let a = hsl, b = other.hsl
-            return Color(HSL(hue: lerpHue(a.hue, b.hue, t), saturation: lerp(a.saturation, b.saturation, t), lightness: lerp(a.lightness, b.lightness, t), alpha: lerp(a.alpha, b.alpha, t)))
-        case .xyz:
-            let a = xyz, b = other.xyz
-            return Color(XYZ(x: lerp(a.x, b.x, t), y: lerp(a.y, b.y, t), z: lerp(a.z, b.z, t), alpha: lerp(a.alpha, b.alpha, t)))
-        }
+        let start = converted(to: Space.self)
+        let end = other.converted(to: Space.self)
+        return Color(start.interpolated(toward: end, amount: t, along: arc))
     }
 
     /// Return a copy with OKLCH lightness set to `value` (clamped to `0...1`).
@@ -47,17 +37,18 @@ public extension Color {
         return Color(components)
     }
 
-    /// Return a copy with OKLCH chroma set to `value` (clamped to `≥ 0`).
+    /// Return a copy with OKLCH chroma set to `value`. Negative values are held
+    /// at `0` by ``OKLCH/chroma``.
     func chroma(_ value: Double) -> Color {
         var components = oklch
-        components.chroma = max(0, value)
+        components.chroma = value
         return Color(components)
     }
 
-    /// Return a copy with OKLCH hue set to `degrees`, normalized to `0..<360`.
-    func hue(_ degrees: Double) -> Color {
+    /// Return a copy with OKLCH hue set to `angle`.
+    func hue(_ angle: Angle) -> Color {
         var components = oklch
-        components.hue = degrees.normalizedHue
+        components.hue = angle
         return Color(components)
     }
 
@@ -68,25 +59,13 @@ public extension Color {
         return Color(components)
     }
 
-    /// Return a copy with its hue rotated by `degrees`.
-    func rotatedHue(by degrees: Double) -> Color {
+    /// Return a copy with its hue rotated by `delta`.
+    func rotatedHue(by delta: Angle) -> Color {
         var components = oklch
-        components.hue = (components.hue + degrees).normalizedHue
+        components.hue = components.hue + delta
         return Color(components)
     }
 
     /// The complementary color (hue rotated 180°).
-    var complementary: Color { rotatedHue(by: 180) }
-}
-
-private func lerp(_ from: Double, _ to: Double, _ t: Double) -> Double {
-    from + (to - from) * t
-}
-
-/// Interpolate hues along the shortest arc around the 360° wheel.
-private func lerpHue(_ from: Double, _ to: Double, _ t: Double) -> Double {
-    var delta = (to - from).truncatingRemainder(dividingBy: 360)
-    if delta > 180 { delta -= 360 }
-    if delta < -180 { delta += 360 }
-    return (from + delta * t).normalizedHue
+    var complementary: Color { rotatedHue(by: .halfTurn) }
 }
