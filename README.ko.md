@@ -94,6 +94,16 @@ blue.contrastRatio(to: SRGB.white)   // WCAG, 1...21
 blue.difference(to: OKLCH.blue)      // ΔEOK, 약 0.02부터 눈에 띔
 ```
 
+### 색온도 바꾸기
+
+```swift
+blue.adapted(from: 6500, to: 4000)    // 따뜻하게
+blue.adapted(from: 6500, to: 10000)   // 차갑게
+XYZ(temperature: 3000)                // 3000K 조명의 흰색
+```
+
+온도 단위는 켈빈이고 `1667...25000`으로 제한됩니다. 결과가 RGB 공간의 색 영역을 벗어날 수 있으니 화면에 표시하기 전에 `gamutMapped(to:)`를 씁니다.
+
 ### UI 프레임워크에서 쓰기
 
 ```swift
@@ -110,37 +120,33 @@ struct Badge: View {
 
 `UIColor(_:)`, `NSColor(_:)`, `cgColor`도 같은 방식입니다. 결과는 Display P3 색이라 광색역 색이 선명하게 유지되고, P3로도 표현할 수 없는 색은 맞춰서 줄입니다. `UIColor`와 `NSColor`는 `SRGB(_:)`로 다시 읽을 수 있습니다.
 
-`Color`와 SwiftUI에는 모두 `Angle`이 있습니다. 둘을 함께 import한 파일에서 이 타입을 직접 적을 때는 `SwiftUI::Angle`이나 `LinearAlgebra::Angle`로 구분합니다.
+hue는 `LinearAlgebra`의 `Angle`입니다. `.degrees(250)`은 `import Color`만으로 쓸 수 있고, 타입 이름을 직접 적을 때는 `import LinearAlgebra`를 추가합니다.
 
 ### 색 공간 추가하기
 
 CIE XYZ(D65)와 오가는 방법만 정의하면 다른 모든 공간과 변환됩니다.
 
 ```swift
-struct LinearRec2020: RGBRepresentation {
-    var red, green, blue: Double
+struct CMY: ColorProtocol {
+    var cyan, magenta, yellow: Double
     var alpha: Double
 
-    static let toXYZ = Matrix<3, 3, Double>([
-        [0.6369580483, 0.1446169036, 0.1688809752],
-        [0.2627002120, 0.6779980715, 0.0593017165],
-        [0.0000000000, 0.0280726930, 1.0609850577],
-    ])
-    static let fromXYZ = toXYZ.inverse!
-
-    func toXYZ() -> XYZ {
-        let v = Self.toXYZ * Vector([red, green, blue])
-        return XYZ(x: v[0], y: v[1], z: v[2], alpha: alpha)
+    var xyz: XYZ {
+        SRGB(red: 1 - cyan, green: 1 - magenta, blue: 1 - yellow, alpha: alpha).xyz
     }
 
-    static func fromXYZ(_ xyz: XYZ) -> LinearRec2020 {
-        let v = fromXYZ * Vector([xyz.x, xyz.y, xyz.z])
-        return LinearRec2020(red: v[0], green: v[1], blue: v[2], alpha: xyz.alpha)
+    func mixed(with other: CMY, amount: Double) -> CMY {
+        CMY(xyz: SRGB(xyz: xyz).mixed(with: SRGB(xyz: other.xyz), amount: amount).xyz)
+    }
+}
+
+extension CMY {
+    init(xyz: XYZ) {
+        let rgb = SRGB(xyz: xyz)
+        self.init(cyan: 1 - rgb.red, magenta: 1 - rgb.green, yellow: 1 - rgb.blue, alpha: rgb.alpha)
     }
 }
 ```
-
-`RGBRepresentation`을 채택한 RGB 공간은 `isInGamut(of:)`와 `gamutMapped(to:)`에도 쓸 수 있습니다. 그 밖의 공간은 `ColorRepresentation`을 채택하고 `mixed(with:amount:)`를 함께 구현합니다.
 
 ## 값의 범위
 

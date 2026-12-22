@@ -4,8 +4,8 @@ import UIKit
 
 extension UIColor {
     /// Creates a color in Display P3, gamut-mapped if P3 cannot represent it.
-    public convenience init(_ color: some ColorRepresentation) {
-        let p3 = color.gamutMapped(to: DisplayP3.self)
+    public convenience init(_ color: some ColorProtocol) {
+        let p3 = color.displayable
         self.init(displayP3Red: p3.red, green: p3.green, blue: p3.blue, alpha: p3.alpha)
     }
 }

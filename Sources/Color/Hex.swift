@@ -18,7 +18,7 @@ extension SRGB {
 
     /// `#RRGGBB`, or `#RRGGBBAA` if the color is not opaque.
     ///
-    /// Components outside `0...1` are gamut-mapped first.
+    /// Colors outside the sRGB gamut are gamut-mapped first.
     public var hexString: String {
         let color = gamutMapped(to: SRGB.self)
         let components = [color.red, color.green, color.blue] + (alpha < 1 ? [alpha] : [])

@@ -26,6 +26,7 @@ let package = Package(
             dependencies: [.product(name: "LinearAlgebra", package: "swift-linear-algebra")]
         ),
         .target(name: "ColorUI", dependencies: ["Color"]),
+        .testTarget(name: "ColorTests", dependencies: ["Color", "ColorUI"]),
     ],
     swiftLanguageModes: [.v6]
 )

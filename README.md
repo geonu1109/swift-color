@@ -94,6 +94,16 @@ blue.contrastRatio(to: SRGB.white)   // WCAG, 1...21
 blue.difference(to: OKLCH.blue)      // ΔEOK, about 0.02 is just noticeable
 ```
 
+### Change color temperature
+
+```swift
+blue.adapted(from: 6500, to: 4000)    // warmer
+blue.adapted(from: 6500, to: 10000)   // cooler
+XYZ(temperature: 3000)                // the white of a 3000 K light
+```
+
+Temperatures are in kelvin, limited to `1667...25000`. Results may be outside the gamut of an RGB space, so use `gamutMapped(to:)` before displaying them.
+
 ### Use with UI frameworks
 
 ```swift
@@ -110,37 +120,33 @@ struct Badge: View {
 
 `UIColor(_:)`, `NSColor(_:)` and `cgColor` work the same way. They produce Display P3 colors, so wide-gamut colors stay vivid, and colors P3 cannot represent are gamut-mapped. `SRGB(_:)` reads a `UIColor` or `NSColor` back.
 
-`Color` and SwiftUI both declare `Angle`. In a file that imports both, write `SwiftUI::Angle` or `LinearAlgebra::Angle` when you name the type.
+Hues are `Angle` values from `LinearAlgebra`. `.degrees(250)` works with `import Color` alone; add `import LinearAlgebra` to name the type.
 
 ### Add a color space
 
 Map it to and from CIE XYZ (D65), and it converts to and from every other space:
 
 ```swift
-struct LinearRec2020: RGBRepresentation {
-    var red, green, blue: Double
+struct CMY: ColorProtocol {
+    var cyan, magenta, yellow: Double
     var alpha: Double
 
-    static let toXYZ = Matrix<3, 3, Double>([
-        [0.6369580483, 0.1446169036, 0.1688809752],
-        [0.2627002120, 0.6779980715, 0.0593017165],
-        [0.0000000000, 0.0280726930, 1.0609850577],
-    ])
-    static let fromXYZ = toXYZ.inverse!
-
-    func toXYZ() -> XYZ {
-        let v = Self.toXYZ * Vector([red, green, blue])
-        return XYZ(x: v[0], y: v[1], z: v[2], alpha: alpha)
+    var xyz: XYZ {
+        SRGB(red: 1 - cyan, green: 1 - magenta, blue: 1 - yellow, alpha: alpha).xyz
     }
 
-    static func fromXYZ(_ xyz: XYZ) -> LinearRec2020 {
-        let v = fromXYZ * Vector([xyz.x, xyz.y, xyz.z])
-        return LinearRec2020(red: v[0], green: v[1], blue: v[2], alpha: xyz.alpha)
+    func mixed(with other: CMY, amount: Double) -> CMY {
+        CMY(xyz: SRGB(xyz: xyz).mixed(with: SRGB(xyz: other.xyz), amount: amount).xyz)
+    }
+}
+
+extension CMY {
+    init(xyz: XYZ) {
+        let rgb = SRGB(xyz: xyz)
+        self.init(cyan: 1 - rgb.red, magenta: 1 - rgb.green, yellow: 1 - rgb.blue, alpha: rgb.alpha)
     }
 }
 ```
-
-RGB spaces that conform to `RGBRepresentation` also work with `isInGamut(of:)` and `gamutMapped(to:)`. Other spaces conform to `ColorRepresentation` and add `mixed(with:amount:)`.
 
 ## Component rules
 
