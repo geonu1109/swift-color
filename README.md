@@ -151,3 +151,7 @@ RGB spaces that conform to `RGBRepresentation` also work with `isInGamut(of:)` a
 ## Requirements
 
 Swift 6.3+ · macOS 26 / iOS 26 / tvOS 26 / watchOS 26 / visionOS 26. The only dependency is `swift-linear-algebra`.
+
+## License
+
+[MIT](LICENSE)

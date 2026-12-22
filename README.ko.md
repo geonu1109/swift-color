@@ -151,3 +151,7 @@ struct LinearRec2020: RGBRepresentation {
 ## 요구 사항
 
 Swift 6.3+ · macOS 26 / iOS 26 / tvOS 26 / watchOS 26 / visionOS 26. 의존성은 `swift-linear-algebra` 하나뿐이다.
+
+## 라이선스
+
+[MIT](LICENSE)
