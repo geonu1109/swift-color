@@ -4,31 +4,28 @@ import PackageDescription
 let package = Package(
     name: "swift-color",
     platforms: [
-        // Nothing here needs the 2025-era standard library any more, so the
-        // floor is only what SwiftUI and the concurrency runtime require.
-        .macOS(.v13),
-        .iOS(.v16),
-        .tvOS(.v16),
-        .watchOS(.v9),
-        .visionOS(.v1),
+        // The minimum for swift-linear-algebra, which uses InlineArray.
+        .macOS(.v26),
+        .iOS(.v26),
+        .tvOS(.v26),
+        .watchOS(.v26),
+        .visionOS(.v26),
     ],
     products: [
         // The directory / repo is `swift-color`, but the importable module is `Color`.
         .library(name: "Color", targets: ["Color"]),
-        // Domain-independent pieces `Color` is built on, usable on their own.
-        .library(name: "Geometry", targets: ["Geometry"]),
+        // Conversions to SwiftUI, UIKit, AppKit and CoreGraphics colors.
+        .library(name: "ColorUI", targets: ["ColorUI"]),
+    ],
+    dependencies: [
+        .package(url: "https://github.com/geonu1109/swift-linear-algebra.git", from: "1.0.0"),
     ],
     targets: [
-        .target(name: "Geometry"),
-        .target(name: "Color", dependencies: ["Geometry"]),
-        .testTarget(
-            name: "ColorTests",
-            dependencies: ["Color"]
+        .target(
+            name: "Color",
+            dependencies: [.product(name: "LinearAlgebra", package: "swift-linear-algebra")]
         ),
-        .testTarget(
-            name: "GeometryTests",
-            dependencies: ["Geometry"]
-        ),
+        .target(name: "ColorUI", dependencies: ["Color"]),
     ],
     swiftLanguageModes: [.v6]
 )

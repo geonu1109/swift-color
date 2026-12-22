@@ -1,90 +1,60 @@
-/// CIE 1931 XYZ tristimulus values (D65 white point). The connection space
-/// every other space converts through.
-public struct XYZ: ColorRepresentation {
-    public var x: Double
-    public var y: Double
-    public var z: Double
-    @Clamped<UnitInterval> public var alpha: Double
+import LinearAlgebra
 
-    public init(x: Double, y: Double, z: Double, alpha: Double = 1) {
-        self.x = x
-        self.y = y
-        self.z = z
-        self.alpha = alpha
-    }
+/// A color made of red, green and blue components.
+///
+/// Components are nominally `0...1`. A value outside that range is kept: it means
+/// the color is outside this space's gamut.
+public protocol RGBRepresentation: ColorRepresentation {
+    var red: Double { get set }
+    var green: Double { get set }
+    var blue: Double { get set }
 
-    public static let spaceIdentifier = "xyz-d65"
-    public static let coordinateNames = ["x", "y", "z"]
-    public static let coordinateBounds: [ClosedRange<Double>?] = [nil, nil, nil]
-
-    public var coordinates: [Double] { [x, y, z] }
-
-    public init(coordinates: [Double], alpha: Double) throws {
-        let c = try requireCoordinates(coordinates, for: Self.self)
-        self.init(x: c[0], y: c[1], z: c[2], alpha: alpha)
-    }
-
-    public func toXYZ() -> XYZ { self }
-    public static func fromXYZ(_ xyz: XYZ) -> XYZ { xyz }
+    init(red: Double, green: Double, blue: Double, alpha: Double)
 }
 
-/// Linear-light sRGB (no gamma encoding). Components are nominally `0...1`;
-/// values outside that range represent colors beyond the sRGB gamut and are
-/// preserved.
-public struct LinearSRGB: ColorRepresentation {
-    public var red: Double
-    public var green: Double
-    public var blue: Double
-    @Clamped<UnitInterval> public var alpha: Double
-
-    public init(red: Double, green: Double, blue: Double, alpha: Double = 1) {
-        self.red = red
-        self.green = green
-        self.blue = blue
-        self.alpha = alpha
+extension RGBRepresentation {
+    /// Whether every component is in `0...1`, allowing for rounding error.
+    public var isInGamut: Bool {
+        let range = -0.0001...1.0001
+        return range.contains(red) && range.contains(green) && range.contains(blue)
     }
 
-    public static let spaceIdentifier = "srgb-linear"
-    public static let coordinateNames = ["red", "green", "blue"]
-    public static let coordinateBounds: [ClosedRange<Double>?] = [0...1, 0...1, 0...1]
-
-    public var coordinates: [Double] { [red, green, blue] }
-
-    public init(coordinates: [Double], alpha: Double) throws {
-        let c = try requireCoordinates(coordinates, for: Self.self)
-        self.init(red: c[0], green: c[1], blue: c[2], alpha: alpha)
+    /// A copy with every component limited to `0...1`.
+    ///
+    /// Fast, but lightness and hue can shift. ``ColorRepresentation/gamutMapped(to:)``
+    /// keeps them.
+    public func clamped() -> Self {
+        map { $0.clamped(to: 0...1) }
     }
 
-    /// Linear sRGB ⇄ CIE XYZ (D65). `matrix`: linear sRGB → XYZ. CSS Color 4
-    /// reference values.
-    static let xyz = LinearMap(
-        matrix: Matrix3x3(
-            Vector3(0.41239079926595934, 0.357584339383878,   0.1804807884018343),
-            Vector3(0.21263900587151027, 0.715168678767756,   0.07219231536073371),
-            Vector3(0.01933081871559182, 0.11919477979462598, 0.9505321522496607)
-        ),
-        inverse: Matrix3x3(
-            Vector3(3.2409699419045226,   -1.537383177570094,   -0.4986107602930034),
-            Vector3(-0.9692436362808796,  1.8759675015077202,   0.04155505740717559),
-            Vector3(0.05563007969699366,  -0.20397695888897652, 1.0569715142428786)
+    public func mixed(with other: Self, amount: Double) -> Self {
+        let t = amount.clamped(to: 0...1)
+        return Self(
+            red: lerp(red, other.red, t),
+            green: lerp(green, other.green, t),
+            blue: lerp(blue, other.blue, t),
+            alpha: lerp(alpha, other.alpha, t)
         )
-    )
-
-    public func toXYZ() -> XYZ {
-        let v = Self.xyz.matrix * Vector3(red, green, blue)
-        return XYZ(x: v.x, y: v.y, z: v.z, alpha: alpha)
     }
 
-    public static func fromXYZ(_ xyz: XYZ) -> LinearSRGB {
-        let v = Self.xyz.inverse * Vector3(xyz.x, xyz.y, xyz.z)
-        return LinearSRGB(red: v.x, green: v.y, blue: v.z, alpha: xyz.alpha)
+    func map(_ transform: (Double) -> Double) -> Self {
+        Self(red: transform(red), green: transform(green), blue: transform(blue), alpha: alpha)
+    }
+
+    /// Applies a matrix from this space's components to XYZ.
+    func toXYZ(by map: LinearMap) -> XYZ {
+        let v = map.matrix * Vector([red, green, blue])
+        return XYZ(x: v[0], y: v[1], z: v[2], alpha: alpha)
+    }
+
+    init(_ xyz: XYZ, by map: LinearMap) {
+        let v = map.inverse * Vector([xyz.x, xyz.y, xyz.z])
+        self.init(red: v[0], green: v[1], blue: v[2], alpha: xyz.alpha)
     }
 }
 
-/// Gamma-encoded sRGB — the default web/display space. Components are nominally
-/// `0...1`; values outside that range are preserved and mean the color is
-/// outside the sRGB gamut.
-public struct SRGB: ColorRepresentation {
+/// sRGB without gamma encoding, so components are proportional to light.
+public struct LinearSRGB: RGBRepresentation {
     public var red: Double
     public var green: Double
     public var blue: Double
@@ -97,42 +67,55 @@ public struct SRGB: ColorRepresentation {
         self.alpha = alpha
     }
 
-    public static let spaceIdentifier = "srgb"
-    public static let coordinateNames = ["red", "green", "blue"]
-    public static let coordinateBounds: [ClosedRange<Double>?] = [0...1, 0...1, 0...1]
+    /// Linear sRGB → CIE XYZ (D65). CSS Color 4 reference values.
+    static let xyz = LinearMap(Matrix([
+        [0.41239079926595934, 0.357584339383878,   0.1804807884018343],
+        [0.21263900587151027, 0.715168678767756,   0.07219231536073371],
+        [0.01933081871559182, 0.11919477979462598, 0.9505321522496607],
+    ]))
 
-    public var coordinates: [Double] { [red, green, blue] }
+    public func toXYZ() -> XYZ { toXYZ(by: Self.xyz) }
 
-    public init(coordinates: [Double], alpha: Double) throws {
-        let c = try requireCoordinates(coordinates, for: Self.self)
-        self.init(red: c[0], green: c[1], blue: c[2], alpha: alpha)
+    public static func fromXYZ(_ xyz: XYZ) -> LinearSRGB { LinearSRGB(xyz, by: Self.xyz) }
+}
+
+extension LinearSRGB: CustomStringConvertible {
+    public var description: String { describe("srgb-linear", red, green, blue, alpha: alpha) }
+}
+
+/// Gamma-encoded sRGB, the default space of the web and most images.
+public struct SRGB: RGBRepresentation {
+    public var red: Double
+    public var green: Double
+    public var blue: Double
+    @Clamped<UnitInterval> public var alpha: Double
+
+    public init(red: Double, green: Double, blue: Double, alpha: Double = 1) {
+        self.red = red
+        self.green = green
+        self.blue = blue
+        self.alpha = alpha
     }
 
     public var linear: LinearSRGB {
-        LinearSRGB(
-            red: TransferFunction.sRGB.toLinear(red),
-            green: TransferFunction.sRGB.toLinear(green),
-            blue: TransferFunction.sRGB.toLinear(blue),
-            alpha: alpha
-        )
+        let color = map(TransferFunction.sRGB.toLinear)
+        return LinearSRGB(red: color.red, green: color.green, blue: color.blue, alpha: alpha)
     }
 
     public func toXYZ() -> XYZ { linear.toXYZ() }
 
     public static func fromXYZ(_ xyz: XYZ) -> SRGB {
-        let linear = LinearSRGB.fromXYZ(xyz)
-        return SRGB(
-            red: TransferFunction.sRGB.toEncoded(linear.red),
-            green: TransferFunction.sRGB.toEncoded(linear.green),
-            blue: TransferFunction.sRGB.toEncoded(linear.blue),
-            alpha: xyz.alpha
-        )
+        SRGB(xyz, by: LinearSRGB.xyz).map(TransferFunction.sRGB.toEncoded)
     }
 }
 
-/// Display P3 — Apple's wide-gamut space. Same transfer function as sRGB, wider
-/// primaries, so it can express more saturated colors.
-public struct DisplayP3: ColorRepresentation {
+extension SRGB: CustomStringConvertible {
+    public var description: String { describe("srgb", red, green, blue, alpha: alpha) }
+}
+
+/// Display P3, the wide-gamut space of Apple displays. It uses the same transfer
+/// function as sRGB with wider primaries.
+public struct DisplayP3: RGBRepresentation {
     public var red: Double
     public var green: Double
     public var blue: Double
@@ -145,56 +128,27 @@ public struct DisplayP3: ColorRepresentation {
         self.alpha = alpha
     }
 
-    public static let spaceIdentifier = "display-p3"
-    public static let coordinateNames = ["red", "green", "blue"]
-    public static let coordinateBounds: [ClosedRange<Double>?] = [0...1, 0...1, 0...1]
+    /// Linear Display P3 → CIE XYZ (D65). CSS Color 4 reference values.
+    static let xyz = LinearMap(Matrix([
+        [0.4865709486482162, 0.26566769316909306, 0.19821728523436247],
+        [0.2289745640697488, 0.6917385218365064,  0.079286914093745],
+        [0.0,                0.04511338185890264, 1.043944368900976],
+    ]))
 
-    public var coordinates: [Double] { [red, green, blue] }
-
-    public init(coordinates: [Double], alpha: Double) throws {
-        let c = try requireCoordinates(coordinates, for: Self.self)
-        self.init(red: c[0], green: c[1], blue: c[2], alpha: alpha)
-    }
-
-    /// Linear Display P3 ⇄ CIE XYZ (D65). `matrix`: linear P3 → XYZ. CSS Color 4
-    /// reference values. (P3 shares sRGB's transfer function but has wider
-    /// primaries, hence a different matrix.)
-    static let xyz = LinearMap(
-        matrix: Matrix3x3(
-            Vector3(0.4865709486482162, 0.26566769316909306, 0.19821728523436247),
-            Vector3(0.2289745640697488, 0.6917385218365064,  0.079286914093745),
-            Vector3(0.0,                0.04511338185890264, 1.043944368900976)
-        ),
-        inverse: Matrix3x3(
-            Vector3(2.493496911941425,   -0.9313836179191239,  -0.40271078445071684),
-            Vector3(-0.8294889695615747, 1.7626640603183463,   0.023624685841943577),
-            Vector3(0.03584583024378447, -0.07617238926804182, 0.9568845240076872)
-        )
-    )
-
-    public func toXYZ() -> XYZ {
-        let lr = TransferFunction.sRGB.toLinear(red)
-        let lg = TransferFunction.sRGB.toLinear(green)
-        let lb = TransferFunction.sRGB.toLinear(blue)
-        let v = Self.xyz.matrix * Vector3(lr, lg, lb)
-        return XYZ(x: v.x, y: v.y, z: v.z, alpha: alpha)
-    }
+    public func toXYZ() -> XYZ { map(TransferFunction.sRGB.toLinear).toXYZ(by: Self.xyz) }
 
     public static func fromXYZ(_ xyz: XYZ) -> DisplayP3 {
-        let v = Self.xyz.inverse * Vector3(xyz.x, xyz.y, xyz.z)
-        return DisplayP3(
-            red: TransferFunction.sRGB.toEncoded(v.x),
-            green: TransferFunction.sRGB.toEncoded(v.y),
-            blue: TransferFunction.sRGB.toEncoded(v.z),
-            alpha: xyz.alpha
-        )
+        DisplayP3(xyz, by: Self.xyz).map(TransferFunction.sRGB.toEncoded)
     }
+}
+
+extension DisplayP3: CustomStringConvertible {
+    public var description: String { describe("display-p3", red, green, blue, alpha: alpha) }
 }
 
 // MARK: - Named sRGB colors
 
-/// The conventional web/sRGB definitions of these named colors. Wrap one in a
-/// ``Color`` to use it, e.g. `Color(SRGB.red)`.
+/// The conventional web/sRGB definitions of these named colors.
 public extension SRGB {
     static let red = SRGB(red: 1, green: 0, blue: 0)
     static let green = SRGB(red: 0, green: 1, blue: 0)

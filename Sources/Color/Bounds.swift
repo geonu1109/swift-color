@@ -20,14 +20,12 @@ public enum NonNegative: ComponentBounds {
 /// chroma below zero. Colour components are deliberately *not* clamped: a value
 /// outside `0...1` says the colour is outside that space's gamut, and throwing
 /// that away is the very thing this library exists to avoid. To ask about a
-/// component's range without changing it, use ``ColorRepresentation/isWithinBounds``.
+/// color's range without changing it, use ``RGBRepresentation/isInGamut``.
 ///
-/// The invariant holds on initialization, on assignment, through key-path writes
-/// and through decoding. Because the range lives in the type, a wrapped
-/// property is the same 8 bytes as a bare `Double`, and synthesized `Codable`
-/// still produces a flat number.
+/// The value is limited by initialization and by every assignment. The range lives in
+/// the type, so a wrapped property is the same 8 bytes as a bare `Double`.
 @propertyWrapper
-public struct Clamped<B: ComponentBounds>: Hashable, Sendable, Codable {
+public struct Clamped<B: ComponentBounds>: Hashable, Sendable {
     private var storage: Double
 
     public var wrappedValue: Double {
@@ -41,13 +39,4 @@ public struct Clamped<B: ComponentBounds>: Hashable, Sendable, Codable {
 
     /// The range being enforced, for when you want it via `$property`.
     public var projectedValue: ClosedRange<Double> { B.bounds }
-
-    public init(from decoder: any Decoder) throws {
-        self.init(wrappedValue: try decoder.singleValueContainer().decode(Double.self))
-    }
-
-    public func encode(to encoder: any Encoder) throws {
-        var container = encoder.singleValueContainer()
-        try container.encode(storage)
-    }
 }

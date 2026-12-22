@@ -1,3 +1,5 @@
+import LinearAlgebra
+
 #if canImport(Darwin)
 import Darwin
 #elseif canImport(Glibc)
@@ -11,12 +13,18 @@ import Musl
 /// inverse keeps a space's forward and backward conversions together — and owned
 /// by the space they describe — instead of as loose, far-apart constants.
 ///
-/// `matrix` and `inverse` are plain ``Matrix3x3`` values; apply them with `*`:
-/// `LinearSRGB.xyz.matrix * Vector3(r, g, b)`. Each space documents which
-/// direction `matrix` runs.
+/// Apply them with `*`: `LinearSRGB.xyz.matrix * Vector([r, g, b])`. Each space
+/// documents which direction `matrix` runs. The inverse is computed, so the two
+/// cannot disagree.
 struct LinearMap {
-    let matrix: Matrix3x3
-    let inverse: Matrix3x3
+    let matrix: Matrix<3, 3, Double>
+    let inverse: Matrix<3, 3, Double>
+
+    /// Traps if `matrix` is singular, which for the constants here is a typo.
+    init(_ matrix: Matrix<3, 3, Double>) {
+        self.matrix = matrix
+        inverse = matrix.inverse!
+    }
 }
 
 /// A display transfer function ("gamma"): the encode/decode pair mapping between
@@ -67,7 +75,16 @@ extension Double {
     }
 }
 
-/// Linear interpolation, used by every space's `interpolated(toward:amount:along:)`.
+/// Linear interpolation, used by every space's `mixed(with:amount:)`.
 func lerp(_ from: Double, _ to: Double, _ amount: Double) -> Double {
     from + (to - from) * amount
+}
+
+/// Blends two hues, where `nil` is the hue of a grey.
+///
+/// A grey has no hue, so it takes the other color's. Otherwise its placeholder of
+/// 0° would tint the blend, turning white to blue into purple.
+func mixedHue(_ from: Angle?, _ to: Angle?, _ amount: Double, along arc: Arc) -> Angle {
+    guard let from, let to else { return from ?? to ?? .zero }
+    return from.mixed(with: to, amount: amount, along: arc)
 }
